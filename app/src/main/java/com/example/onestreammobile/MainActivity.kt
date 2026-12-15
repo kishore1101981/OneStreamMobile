@@ -90,7 +90,9 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
         mutableStateOf(prefs.getString("last_server", "") ?: "")
     }
     var savedServers by remember {
-        mutableStateOf(prefs.getStringSet("saved_servers", emptySet())?.toList()?.sorted() ?: emptyList())
+        mutableStateOf<List<String>>(
+            prefs.getStringSet("saved_servers", emptySet<String>())?.toList()?.sorted() ?: emptyList()
+        )
     }
     var showServerMenu by remember { mutableStateOf(false) }
     var isChecking by remember { mutableStateOf(false) }
