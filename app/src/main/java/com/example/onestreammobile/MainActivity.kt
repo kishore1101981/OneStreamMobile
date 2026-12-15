@@ -74,15 +74,20 @@ fun isVpnConnected(context: Context): Boolean {
 }
 
 fun launchCiscoSecureClient(context: Context) {
-    val uriIntent = Intent(Intent.ACTION_VIEW, Uri.parse("anyconnect://connect")).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    if (uriIntent.resolveActivity(context.packageManager) != null) {
-        context.startActivity(uriIntent)
-        return
-    }
-
     val launchIntent = context.packageManager
+        .getLaunchIntentForPackage("com.cisco.anyconnect.vpn.android.avf")
+    if (launchIntent != null) {
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(launchIntent)
+    } else {
+        Toast.makeText(
+            context,
+            "Cisco Secure Client is not installed on this device.",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+}
+val launchIntent = context.packageManager
         .getLaunchIntentForPackage("com.cisco.anyconnect.vpn.android.avf")
     if (launchIntent != null) {
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -257,9 +262,12 @@ fun OneStreamWorkspaceScreen(
     workspaceUrl: String,
     onLogoff: () -> Unit
 ) {
+    val context = LocalContext.current
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     var desktopMode by remember { mutableStateOf(false) }
+    var errorBanner by remember { mutableStateOf<String?>(null) }
+    var currentUrl by remember { mutableStateOf(workspaceUrl) }
 
     val desktopUserAgent =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
@@ -309,7 +317,10 @@ fun OneStreamWorkspaceScreen(
                             contentDescription = "Toggle Desktop Mode"
                         )
                     }
-                    IconButton(onClick = { webViewRef?.reload() }) {
+                    IconButton(onClick = {
+                        errorBanner = null
+                        webViewRef?.reload()
+                    }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh")
                     }
                     IconButton(onClick = { performLogoff() }) {
@@ -319,9 +330,27 @@ fun OneStreamWorkspaceScreen(
             )
         }
     ) { padding ->
-        Box(modifier = Modifier.padding(padding).fillMaxSize()) {
+        Column(modifier = Modifier.padding(padding).fillMaxSize()) {
+            if (isLoading) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+
+            errorBanner?.let { err ->
+                Surface(
+                    color = Color(0xFFFEE2E2),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "$err\nURL: $currentUrl",
+                        color = Color(0xFF991B1B),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+
             AndroidView(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
                 factory = { ctx ->
                     WebView(ctx).apply {
                         webViewRef = this
@@ -335,7 +364,7 @@ fun OneStreamWorkspaceScreen(
                             domStorageEnabled = true
                             databaseEnabled = true
                             javaScriptCanOpenWindowsAutomatically = true
-                            setSupportMultipleWindows(true)
+                            setSupportMultipleWindows(false) // Prevents blank popup windows
                             builtInZoomControls = true
                             displayZoomControls = false
                             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -344,30 +373,72 @@ fun OneStreamWorkspaceScreen(
                         webViewClient = object : WebViewClient() {
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 isLoading = false
+                                if (url != null) currentUrl = url
                                 cookieManager.flush()
                             }
 
                             override fun shouldOverrideUrlLoading(
                                 view: WebView?,
                                 request: WebResourceRequest?
-                            ): Boolean = false
+                            ): Boolean {
+                                val uri = request?.url ?: return false
+                                currentUrl = uri.toString()
+                                val scheme = uri.scheme?.lowercase()
+
+                                // Allow normal web navigation inside WebView
+                                if (scheme == "http" || scheme == "https") {
+                                    return false
+                                }
+
+                                // Hand off msauth://, intent://, etc. to Authenticator / Company Portal
+                                return try {
+                                    val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    context.startActivity(intent)
+                                    true
+                                } catch (_: Exception) {
+                                    errorBanner = "Cannot open app link: $scheme://"
+                                    true
+                                }
+                            }
+
+                            override fun onReceivedError(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                                error: android.webkit.WebResourceError?
+                            ) {
+                                if (request?.isForMainFrame == true) {
+                                    isLoading = false
+                                    errorBanner = "Load Error (${error?.errorCode}): ${error?.description}"
+                                }
+                            }
+
+                            override fun onReceivedHttpError(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                                errorResponse: android.webkit.WebResourceResponse?
+                            ) {
+                                if (request?.isForMainFrame == true) {
+                                    isLoading = false
+                                    errorBanner = "HTTP Error ${errorResponse?.statusCode}: ${errorResponse?.reasonPhrase}"
+                                }
+                            }
+
+                            override fun onReceivedSslError(
+                                view: WebView?,
+                                handler: android.webkit.SslErrorHandler?,
+                                error: android.net.http.SslError?
+                            ) {
+                                isLoading = false
+                                errorBanner = "SSL Certificate Error: ${error?.primaryError}"
+                                handler?.cancel()
+                            }
                         }
 
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                 isLoading = newProgress < 100
-                            }
-
-                            override fun onCreateWindow(
-                                view: WebView?,
-                                isDialog: Boolean,
-                                isUserGesture: Boolean,
-                                resultMsg: Message?
-                            ): Boolean {
-                                val transport = resultMsg?.obj as? WebView.WebViewTransport
-                                transport?.webView = view
-                                resultMsg?.sendToTarget()
-                                return true
                             }
                         }
 
@@ -392,7 +463,9 @@ fun OneStreamWorkspaceScreen(
                     }
                 }
             )
-
+        }
+    }
+}
             if (isLoading) {
                 LinearProgressIndicator(
                     modifier = Modifier
