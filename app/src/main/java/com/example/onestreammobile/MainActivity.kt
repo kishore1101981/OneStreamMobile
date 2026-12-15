@@ -116,18 +116,9 @@ fun OneStreamApp() {
 @Composable
 fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
     val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("onestream_prefs", Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
 
-    var serverInput by remember {
-        mutableStateOf(prefs.getString("last_server", "") ?: "")
-    }
-    var savedServers by remember {
-        mutableStateOf<List<String>>(
-            prefs.getStringSet("saved_servers", emptySet<String>())?.toList()?.sorted() ?: emptyList()
-        )
-    }
-    var showServerMenu by remember { mutableStateOf(false) }
+    val serverAddress = "https://boydcorp-test.onestreamcloud.com/onestreamweb"
     var isChecking by remember { mutableStateOf(false) }
     var isConnected by remember { mutableStateOf(false) }
     var resolvedWebUrl by remember { mutableStateOf<String?>(null) }
@@ -157,61 +148,32 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
                 fontWeight = FontWeight.Bold
             )
 
-            Box {
-                OutlinedTextField(
-                    value = serverInput,
-                    onValueChange = { serverInput = it },
-                    enabled = !isConnected,
-                    label = { Text("Server Address") },
-                    placeholder = { Text("https://tenant.onestreamcloud.com/onestreamweb") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    trailingIcon = {
-                        if (savedServers.isNotEmpty() && !isConnected) {
-                            IconButton(onClick = { showServerMenu = true }) {
-                                Icon(Icons.Default.MoreHoriz, contentDescription = "Saved Servers")
-                            }
-                        }
-                    }
-                )
-                DropdownMenu(
-                    expanded = showServerMenu,
-                    onDismissRequest = { showServerMenu = false }
-                ) {
-                    savedServers.forEach { server ->
-                        DropdownMenuItem(
-                            text = { Text(server) },
-                            onClick = {
-                                serverInput = server
-                                showServerMenu = false
-                            }
-                        )
-                    }
-                }
-            }
+            OutlinedTextField(
+                value = serverAddress,
+                onValueChange = {},
+                readOnly = true,
+                enabled = !isConnected,
+                label = { Text("Server Address") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(
-                    enabled = !isChecking && !isConnected && serverInput.isNotBlank(),
+                    enabled = !isChecking && !isConnected,
                     onClick = {
                         scope.launch {
                             isChecking = true
                             statusText = "Connecting to OneStream server..."
-                            val targetUrl = normalizeOneStreamWebUrl(serverInput)
+                            val targetUrl = normalizeOneStreamWebUrl(serverAddress)
                             val reachable = checkServerReachability(targetUrl)
                             if (reachable) {
-                                val updatedSet = (savedServers + serverInput.trim()).toSet()
-                                prefs.edit()
-                                    .putString("last_server", serverInput.trim())
-                                    .putStringSet("saved_servers", updatedSet)
-                                    .apply()
-                                savedServers = updatedSet.toList().sorted()
                                 resolvedWebUrl = targetUrl
                                 isConnected = true
                                 statusText = "Connected. Ready for Azure SSO Logon."
                             } else {
                                 isConnected = false
-                                statusText = "Unable to reach server. Verify URL or corporate VPN."
+                                statusText = "Unable to reach server. Verify corporate VPN."
                             }
                             isChecking = false
                         }
