@@ -7,13 +7,16 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Bundle
 import android.os.Environment
-import android.os.Message
 import android.webkit.CookieManager
+import android.webkit.SslErrorHandler
 import android.webkit.URLUtil
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -26,7 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -75,19 +77,6 @@ fun isVpnConnected(context: Context): Boolean {
 
 fun launchCiscoSecureClient(context: Context) {
     val launchIntent = context.packageManager
-        .getLaunchIntentForPackage("com.cisco.anyconnect.vpn.android.avf")
-    if (launchIntent != null) {
-        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(launchIntent)
-    } else {
-        Toast.makeText(
-            context,
-            "Cisco Secure Client is not installed on this device.",
-            Toast.LENGTH_LONG
-        ).show()
-    }
-}
-val launchIntent = context.packageManager
         .getLaunchIntentForPackage("com.cisco.anyconnect.vpn.android.avf")
     if (launchIntent != null) {
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -364,7 +353,7 @@ fun OneStreamWorkspaceScreen(
                             domStorageEnabled = true
                             databaseEnabled = true
                             javaScriptCanOpenWindowsAutomatically = true
-                            setSupportMultipleWindows(false) // Prevents blank popup windows
+                            setSupportMultipleWindows(false)
                             builtInZoomControls = true
                             displayZoomControls = false
                             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -385,12 +374,10 @@ fun OneStreamWorkspaceScreen(
                                 currentUrl = uri.toString()
                                 val scheme = uri.scheme?.lowercase()
 
-                                // Allow normal web navigation inside WebView
                                 if (scheme == "http" || scheme == "https") {
                                     return false
                                 }
 
-                                // Hand off msauth://, intent://, etc. to Authenticator / Company Portal
                                 return try {
                                     val intent = Intent(Intent.ACTION_VIEW, uri).apply {
                                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -406,7 +393,7 @@ fun OneStreamWorkspaceScreen(
                             override fun onReceivedError(
                                 view: WebView?,
                                 request: WebResourceRequest?,
-                                error: android.webkit.WebResourceError?
+                                error: WebResourceError?
                             ) {
                                 if (request?.isForMainFrame == true) {
                                     isLoading = false
@@ -417,7 +404,7 @@ fun OneStreamWorkspaceScreen(
                             override fun onReceivedHttpError(
                                 view: WebView?,
                                 request: WebResourceRequest?,
-                                errorResponse: android.webkit.WebResourceResponse?
+                                errorResponse: WebResourceResponse?
                             ) {
                                 if (request?.isForMainFrame == true) {
                                     isLoading = false
@@ -427,8 +414,8 @@ fun OneStreamWorkspaceScreen(
 
                             override fun onReceivedSslError(
                                 view: WebView?,
-                                handler: android.webkit.SslErrorHandler?,
-                                error: android.net.http.SslError?
+                                handler: SslErrorHandler?,
+                                error: SslError?
                             ) {
                                 isLoading = false
                                 errorBanner = "SSL Certificate Error: ${error?.primaryError}"
@@ -463,16 +450,6 @@ fun OneStreamWorkspaceScreen(
                     }
                 }
             )
-        }
-    }
-}
-            if (isLoading) {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter)
-                )
-            }
         }
     }
 }
