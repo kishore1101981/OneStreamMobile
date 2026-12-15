@@ -1,0 +1,401 @@
+package com.example.onestreammobile
+
+import android.annotation.SuppressLint
+import android.app.DownloadManager
+import android.content.Context
+import android.net.Uri
+import android.os.Bundle
+import android.os.Environment
+import android.os.Message
+import android.webkit.CookieManager
+import android.webkit.URLUtil
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme(
+                colorScheme = lightColorScheme(primary = Color(0xFF005596))
+            ) {
+                OneStreamApp()
+            }
+        }
+    }
+}
+
+fun normalizeOneStreamWebUrl(rawInput: String): String {
+    var url = rawInput.trim()
+    if (!url.startsWith("http://") && !url.startsWith("https://")) {
+        url = "https://$url"
+    }
+    url = url.trimEnd('/')
+    return when {
+        url.endsWith("/onestreamweb", ignoreCase = true) ->
+            url.dropLast("/onestreamweb".length) + "/applications"
+        url.endsWith("/applications", ignoreCase = true) -> url
+        else -> "$url/applications"
+    }
+}
+
+@Composable
+fun OneStreamApp() {
+    var activeWorkspaceUrl by remember { mutableStateOf<String?>(null) }
+
+    if (activeWorkspaceUrl == null) {
+        LogonScreen(
+            onLaunchWorkspace = { resolvedUrl -> activeWorkspaceUrl = resolvedUrl }
+        )
+    } else {
+        OneStreamWorkspaceScreen(
+            workspaceUrl = activeWorkspaceUrl!!,
+            onLogoff = { activeWorkspaceUrl = null }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("onestream_prefs", Context.MODE_PRIVATE) }
+    val scope = rememberCoroutineScope()
+
+    var serverInput by remember {
+        mutableStateOf(prefs.getString("last_server", "") ?: "")
+    }
+    var savedServers by remember {
+        mutableStateOf(prefs.getStringSet("saved_servers", emptySet())?.toList()?.sorted() ?: emptyList())
+    }
+    var showServerMenu by remember { mutableStateOf(false) }
+    var isChecking by remember { mutableStateOf(false) }
+    var isConnected by remember { mutableStateOf(false) }
+    var resolvedWebUrl by remember { mutableStateOf<String?>(null) }
+    var statusText by remember { mutableStateOf<String?>(null) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("OneStream Logon") },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color(0xFF1F2937),
+                    titleContentColor = Color.White
+                )
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .padding(20.dp)
+                .fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(
+                text = "Authentication",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
+
+            Box {
+                OutlinedTextField(
+                    value = serverInput,
+                    onValueChange = { serverInput = it },
+                    enabled = !isConnected,
+                    label = { Text("Server Address") },
+                    placeholder = { Text("https://tenant.onestreamcloud.com/onestreamweb") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    trailingIcon = {
+                        if (savedServers.isNotEmpty() && !isConnected) {
+                            IconButton(onClick = { showServerMenu = true }) {
+                                Icon(Icons.Default.MoreHoriz, contentDescription = "Saved Servers")
+                            }
+                        }
+                    }
+                )
+                DropdownMenu(
+                    expanded = showServerMenu,
+                    onDismissRequest = { showServerMenu = false }
+                ) {
+                    savedServers.forEach { server ->
+                        DropdownMenuItem(
+                            text = { Text(server) },
+                            onClick = {
+                                serverInput = server
+                                showServerMenu = false
+                            }
+                        )
+                    }
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(
+                    enabled = !isChecking && !isConnected && serverInput.isNotBlank(),
+                    onClick = {
+                        scope.launch {
+                            isChecking = true
+                            statusText = "Connecting to OneStream server..."
+                            val targetUrl = normalizeOneStreamWebUrl(serverInput)
+                            val reachable = checkServerReachability(targetUrl)
+                            if (reachable) {
+                                val updatedSet = (savedServers + serverInput.trim()).toSet()
+                                prefs.edit()
+                                    .putString("last_server", serverInput.trim())
+                                    .putStringSet("saved_servers", updatedSet)
+                                    .apply()
+                                savedServers = updatedSet.toList().sorted()
+                                resolvedWebUrl = targetUrl
+                                isConnected = true
+                                statusText = "Connected. Ready for Azure SSO Logon."
+                            } else {
+                                isConnected = false
+                                statusText = "Unable to reach server. Verify URL or corporate VPN."
+                            }
+                            isChecking = false
+                        }
+                    }
+                ) {
+                    if (isChecking) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = Color.White
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text("Connect")
+                }
+
+                OutlinedButton(
+                    enabled = isConnected,
+                    onClick = {
+                        isConnected = false
+                        resolvedWebUrl = null
+                        statusText = "Disconnected."
+                    }
+                ) {
+                    Text("Disconnect")
+                }
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+            Button(
+                enabled = isConnected && resolvedWebUrl != null,
+                onClick = { resolvedWebUrl?.let(onLaunchWorkspace) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.Login, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Logon (Azure SSO)")
+            }
+
+            statusText?.let { msg ->
+                Text(
+                    text = msg,
+                    color = if (isConnected) Color(0xFF15803D) else Color(0xFFB91C1C),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+    }
+}
+
+private suspend fun checkServerReachability(urlString: String): Boolean =
+    withContext(Dispatchers.IO) {
+        try {
+            val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 10_000
+                readTimeout = 10_000
+                instanceFollowRedirects = false
+            }
+            val code = conn.responseCode
+            conn.disconnect()
+            code in 200..499
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+@SuppressLint("SetJavaScriptEnabled")
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OneStreamWorkspaceScreen(
+    workspaceUrl: String,
+    onLogoff: () -> Unit
+) {
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var isLoading by remember { mutableStateOf(true) }
+    var desktopMode by remember { mutableStateOf(false) }
+
+    val desktopUserAgent =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+    BackHandler {
+        val wv = webViewRef
+        if (wv != null && wv.canGoBack()) {
+            wv.goBack()
+        }
+    }
+
+    fun performLogoff() {
+        val cookieManager = CookieManager.getInstance()
+        cookieManager.removeAllCookies {
+            cookieManager.flush()
+        }
+        webViewRef?.apply {
+            clearCache(true)
+            clearHistory()
+            clearFormData()
+        }
+        onLogoff()
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("OneStream") },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color(0xFF1F2937),
+                    titleContentColor = Color.White,
+                    actionIconContentColor = Color.White
+                ),
+                actions = {
+                    IconButton(onClick = {
+                        desktopMode = !desktopMode
+                        webViewRef?.apply {
+                            settings.userAgentString = if (desktopMode) desktopUserAgent else null
+                            settings.useWideViewPort = desktopMode
+                            settings.loadWithOverviewMode = desktopMode
+                            reload()
+                        }
+                    }) {
+                        Icon(
+                            imageVector = if (desktopMode) Icons.Default.PhoneAndroid else Icons.Default.DesktopWindows,
+                            contentDescription = "Toggle Desktop Mode"
+                        )
+                    }
+                    IconButton(onClick = { webViewRef?.reload() }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                    }
+                    IconButton(onClick = { performLogoff() }) {
+                        Icon(Icons.Default.Logout, contentDescription = "Logoff")
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Box(modifier = Modifier.padding(padding).fillMaxSize()) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        webViewRef = this
+
+                        val cookieManager = CookieManager.getInstance()
+                        cookieManager.setAcceptCookie(true)
+                        cookieManager.setAcceptThirdPartyCookies(this, true)
+
+                        settings.apply {
+                            javaScriptEnabled = true
+                            domStorageEnabled = true
+                            databaseEnabled = true
+                            javaScriptCanOpenWindowsAutomatically = true
+                            setSupportMultipleWindows(true)
+                            builtInZoomControls = true
+                            displayZoomControls = false
+                            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                        }
+
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                isLoading = false
+                                cookieManager.flush()
+                            }
+
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView?,
+                                request: WebResourceRequest?
+                            ): Boolean = false
+                        }
+
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                isLoading = newProgress < 100
+                            }
+
+                            override fun onCreateWindow(
+                                view: WebView?,
+                                isDialog: Boolean,
+                                isUserGesture: Boolean,
+                                resultMsg: Message?
+                            ): Boolean {
+                                val transport = resultMsg?.obj as? WebView.WebViewTransport
+                                transport?.webView = view
+                                resultMsg?.sendToTarget()
+                                return true
+                            }
+                        }
+
+                        setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+                            val request = DownloadManager.Request(Uri.parse(url)).apply {
+                                setMimeType(mimeType)
+                                addRequestHeader("Cookie", CookieManager.getInstance().getCookie(url))
+                                addRequestHeader("User-Agent", userAgent)
+                                setTitle(URLUtil.guessFileName(url, contentDisposition, mimeType))
+                                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                setDestinationInExternalPublicDir(
+                                    Environment.DIRECTORY_DOWNLOADS,
+                                    URLUtil.guessFileName(url, contentDisposition, mimeType)
+                                )
+                            }
+                            val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                            dm.enqueue(request)
+                            Toast.makeText(ctx, "Downloading report...", Toast.LENGTH_SHORT).show()
+                        }
+
+                        loadUrl(workspaceUrl)
+                    }
+                }
+            )
+
+            if (isLoading) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                )
+            }
+        }
+    }
+}
