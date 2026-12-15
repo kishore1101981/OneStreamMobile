@@ -3,6 +3,9 @@ package com.example.onestreammobile
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.Context
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -60,6 +63,36 @@ fun normalizeOneStreamWebUrl(rawInput: String): String {
             url.dropLast("/onestreamweb".length) + "/applications"
         url.endsWith("/applications", ignoreCase = true) -> url
         else -> "$url/applications"
+    }
+}
+
+fun isVpnConnected(context: Context): Boolean {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    val activeNetwork = cm.activeNetwork ?: return false
+    val caps = cm.getNetworkCapabilities(activeNetwork) ?: return false
+    return caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+}
+
+fun launchCiscoSecureClient(context: Context) {
+    val uriIntent = Intent(Intent.ACTION_VIEW, Uri.parse("anyconnect://connect")).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    if (uriIntent.resolveActivity(context.packageManager) != null) {
+        context.startActivity(uriIntent)
+        return
+    }
+
+    val launchIntent = context.packageManager
+        .getLaunchIntentForPackage("com.cisco.anyconnect.vpn.android.avf")
+    if (launchIntent != null) {
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(launchIntent)
+    } else {
+        Toast.makeText(
+            context,
+            "Cisco Secure Client is not installed on this device.",
+            Toast.LENGTH_LONG
+        ).show()
     }
 }
 
@@ -211,7 +244,14 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
 
             Button(
                 enabled = isConnected && resolvedWebUrl != null,
-                onClick = { resolvedWebUrl?.let(onLaunchWorkspace) },
+                onClick = {
+                    if (isVpnConnected(context)) {
+                        resolvedWebUrl?.let(onLaunchWorkspace)
+                    } else {
+                        statusText = "Boydcorp VPN not detected. Opening Cisco Secure Client..."
+                        launchCiscoSecureClient(context)
+                    }
+                },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Default.Login, contentDescription = null)
