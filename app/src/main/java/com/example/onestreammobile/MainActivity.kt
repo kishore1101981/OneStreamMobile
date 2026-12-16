@@ -121,9 +121,11 @@ fun normalizeOneStreamWebUrl(rawInput: String): String {
 
 fun isVpnConnected(context: Context): Boolean {
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-    val activeNetwork = cm.activeNetworks.any ?: return false
-    val caps = cm.getNetworkCapabilities(activeNetwork) ?: return false
-    return caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+    @Suppress("DEPRECATION")
+    return cm.allNetworks.any { network ->
+        val caps = cm.getNetworkCapabilities(network)
+        caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+    }
 }
 
 fun isCiscoInstalled(context: Context): Boolean {
