@@ -29,6 +29,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -72,13 +73,32 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(
-                colorScheme = lightColorScheme(
+            val darkTheme = isSystemInDarkTheme()
+            val colorScheme = if (darkTheme) {
+                darkColorScheme(
+                    primary = Color(0xFF60A5FA),
+                    background = Color(0xFF0F172A),
+                    surface = Color(0xFF0F172A),
+                    surfaceVariant = Color(0xFF1E293B),
+                    onBackground = Color(0xFFF8FAFC),
+                    onSurface = Color(0xFFF8FAFC),
+                    onSurfaceVariant = Color(0xFFCBD5E1),
+                    outline = Color(0xFF475569)
+                )
+            } else {
+                lightColorScheme(
                     primary = Color(0xFF005596),
                     background = Color.White,
-                    surface = Color.White
+                    surface = Color.White,
+                    surfaceVariant = Color(0xFFF3F4F6),
+                    onBackground = Color(0xFF111827),
+                    onSurface = Color(0xFF111827),
+                    onSurfaceVariant = Color(0xFF374151),
+                    outline = Color(0xFFBDBDBD)
                 )
-            ) {
+            }
+
+            MaterialTheme(colorScheme = colorScheme) {
                 OneStreamApp()
             }
         }
@@ -260,25 +280,48 @@ fun OneStreamHeaderTitle() {
 }
 
 @Composable
+fun VersionBadge(
+    version: String,
+    onClick: (() -> Unit)? = null
+) {
+    Surface(
+        color = Color(0xFF374151),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .padding(end = 6.dp)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    ) {
+        Text(
+            text = version,
+            color = Color(0xFFE5E7EB),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
 fun OneStreamDesktopButton(
     text: String,
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = MaterialTheme.colorScheme
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(3.dp),
         border = BorderStroke(
             1.dp,
-            if (enabled) Color(0xFFBDBDBD) else Color(0xFFE0E0E0)
+            if (enabled) colors.outline else colors.outline.copy(alpha = 0.4f)
         ),
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = if (enabled) Color(0xFFF3F4F6) else Color(0xFFFAFAFA),
-            contentColor = Color(0xFF111827),
-            disabledContainerColor = Color(0xFFFAFAFA),
-            disabledContentColor = Color(0xFF9CA3AF)
+            containerColor = if (enabled) colors.surfaceVariant else colors.surface,
+            contentColor = colors.onSurface,
+            disabledContainerColor = colors.surface,
+            disabledContentColor = colors.onSurface.copy(alpha = 0.38f)
         ),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         modifier = modifier.height(38.dp)
@@ -310,6 +353,7 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
     val prefs = remember { context.getSharedPreferences("onestream_prefs", Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
     val appVersion = remember { getAppVersion(context) }
+    val darkTheme = isSystemInDarkTheme()
 
     val defaultServer = "https://boydcorp.onestreamcloud.com"
     var serverAddress by remember {
@@ -440,36 +484,25 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
     }
 
     Scaffold(
-        containerColor = Color.White,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = { OneStreamHeaderTitle() },
                 actions = {
-                    Surface(
-                        color = Color(0xFF374151),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .padding(end = 12.dp)
-                            .clickable {
-                                scope.launch {
-                                    Toast.makeText(context, "Checking for updates...", Toast.LENGTH_SHORT).show()
-                                    val found = checkForAppUpdate(appVersion)
-                                    if (found != null) {
-                                        availableUpdate = found
-                                    } else {
-                                        Toast.makeText(context, "You are on the latest version ($appVersion).", Toast.LENGTH_SHORT).show()
-                                    }
+                    VersionBadge(
+                        version = appVersion,
+                        onClick = {
+                            scope.launch {
+                                Toast.makeText(context, "Checking for updates...", Toast.LENGTH_SHORT).show()
+                                val found = checkForAppUpdate(appVersion)
+                                if (found != null) {
+                                    availableUpdate = found
+                                } else {
+                                    Toast.makeText(context, "You are on the latest version ($appVersion).", Toast.LENGTH_SHORT).show()
                                 }
                             }
-                    ) {
-                        Text(
-                            text = appVersion,
-                            color = Color(0xFFE5E7EB),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-                    }
+                        }
+                    )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color(0xFF1F2937),
@@ -483,21 +516,21 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
                 .padding(padding)
                 .padding(20.dp)
                 .fillMaxSize()
-                .background(Color.White),
+                .background(MaterialTheme.colorScheme.background),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
                 text = "Authentication",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF111827)
+                color = MaterialTheme.colorScheme.onBackground
             )
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = "Server Address",
                     fontSize = 14.sp,
-                    color = Color(0xFF374151)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Row(
@@ -613,9 +646,11 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
             }
 
             statusText?.let { msg ->
+                val okColor = if (darkTheme) Color(0xFF4ADE80) else Color(0xFF15803D)
+                val errColor = if (darkTheme) Color(0xFFF87171) else Color(0xFFB91C1C)
                 Text(
                     text = msg,
-                    color = if (isConnected) Color(0xFF15803D) else Color(0xFFB91C1C),
+                    color = if (isConnected) okColor else errColor,
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium
                 )
@@ -649,6 +684,7 @@ fun OneStreamWorkspaceScreen(
     onLogoff: () -> Unit
 ) {
     val context = LocalContext.current
+    val appVersion = remember { getAppVersion(context) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     var errorBanner by remember { mutableStateOf<String?>(null) }
@@ -689,6 +725,7 @@ fun OneStreamWorkspaceScreen(
                     actionIconContentColor = Color.White
                 ),
                 actions = {
+                    VersionBadge(version = appVersion)
                     IconButton(onClick = {
                         errorBanner = null
                         webViewRef?.reload()
