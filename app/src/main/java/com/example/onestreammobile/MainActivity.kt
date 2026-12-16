@@ -280,7 +280,6 @@ fun LogonScreen() {
     var selectedApplication by remember { mutableStateOf("") }
     var statusText by remember { mutableStateOf<String?>(null) }
 
-    // Automatically check for a newer GitHub Release when the app opens
     LaunchedEffect(Unit) {
         availableUpdate = checkForAppUpdate(appVersion)
     }
@@ -477,7 +476,6 @@ fun LogonScreen() {
                 }
             }
 
-            // Row 1: Connect | Disconnect
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OneStreamDesktopButton(
                     text = if (isChecking) "Connecting..." else "Connect",
@@ -521,7 +519,6 @@ fun LogonScreen() {
                 )
             }
 
-            // Row 2: Logon | Logoff
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OneStreamDesktopButton(
                     text = "Logon",
@@ -540,7 +537,6 @@ fun LogonScreen() {
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Application section
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = "Application",
