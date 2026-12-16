@@ -26,6 +26,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -36,8 +37,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -231,6 +234,28 @@ private suspend fun downloadAndInstallApk(context: Context, downloadUrl: String)
     }
 
 @Composable
+fun OneStreamHeaderTitle() {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Image(
+            painter = painterResource(id = R.mipmap.ic_launcher),
+            contentDescription = "OneStream Logo",
+            modifier = Modifier
+                .size(28.dp)
+                .clip(RoundedCornerShape(6.dp))
+        )
+        Text(
+            text = "OneStream",
+            fontSize = 19.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White
+        )
+    }
+}
+
+@Composable
 fun OneStreamDesktopButton(
     text: String,
     enabled: Boolean,
@@ -401,7 +426,7 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
         containerColor = Color.White,
         topBar = {
             TopAppBar(
-                title = { Text("OneStream") },
+                title = { OneStreamHeaderTitle() },
                 actions = {
                     Surface(
                         color = Color(0xFF374151),
@@ -661,7 +686,7 @@ fun OneStreamWorkspaceScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("OneStream") },
+                title = { OneStreamHeaderTitle() },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color(0xFF1F2937),
                     titleContentColor = Color.White,
@@ -740,7 +765,7 @@ fun OneStreamWorkspaceScreen(
                                             meta.name = 'viewport';
                                             document.head.appendChild(meta);
                                         }
-                                        meta.content = 'width=1280, initial-scale=0.35, user-scalable=yes';
+                                        meta.content = 'width=1280, user-scalable=yes';
                                     })();
                                     """.trimIndent(),
                                     null
