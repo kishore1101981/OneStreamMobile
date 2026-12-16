@@ -9,6 +9,9 @@ android {
     compileSdk = 35
 
     defaultConfig {
+        applicationId = "com.example.onestreammobile"
+        minSdk = 26
+        targetSdk = 34
         val runNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionCode = runNumber
         versionName = "1.0.$runNumber"
