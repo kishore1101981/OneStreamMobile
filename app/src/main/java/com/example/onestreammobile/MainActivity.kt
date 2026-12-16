@@ -1,36 +1,21 @@
 package com.example.onestreammobile
 
-import android.annotation.SuppressLint
-import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
-import android.net.http.SslError
 import android.os.Bundle
-import android.os.Environment
-import android.webkit.ConsoleMessage
-import android.webkit.CookieManager
-import android.webkit.SslErrorHandler
-import android.webkit.URLUtil
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.browser.customtabs.CustomTabColorSchemeParams
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -40,7 +25,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -60,7 +44,7 @@ class MainActivity : ComponentActivity() {
                     surface = Color.White
                 )
             ) {
-                OneStreamApp()
+                LogonScreen()
             }
         }
     }
@@ -116,6 +100,27 @@ fun openCiscoInPlayStore(context: Context) {
     }
 }
 
+fun openOneStreamInCustomTab(context: Context, url: String) {
+    val toolbarColor = android.graphics.Color.parseColor("#1F2937")
+    val colorParams = CustomTabColorSchemeParams.Builder()
+        .setToolbarColor(toolbarColor)
+        .build()
+
+    val customTabsIntent = CustomTabsIntent.Builder()
+        .setDefaultColorSchemeParams(colorParams)
+        .setShowTitle(true)
+        .build()
+
+    // Prefer Microsoft Edge if installed; otherwise fall back to default browser
+    try {
+        customTabsIntent.intent.setPackage("com.microsoft.emmx")
+        customTabsIntent.launchUrl(context, Uri.parse(url))
+    } catch (_: Exception) {
+        customTabsIntent.intent.setPackage(null)
+        customTabsIntent.launchUrl(context, Uri.parse(url))
+    }
+}
+
 fun getAppVersion(context: Context): String {
     return try {
         val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -153,25 +158,9 @@ fun OneStreamDesktopButton(
     }
 }
 
-@Composable
-fun OneStreamApp() {
-    var activeWorkspaceUrl by remember { mutableStateOf<String?>(null) }
-
-    if (activeWorkspaceUrl == null) {
-        LogonScreen(
-            onLaunchWorkspace = { resolvedUrl -> activeWorkspaceUrl = resolvedUrl }
-        )
-    } else {
-        OneStreamWorkspaceScreen(
-            workspaceUrl = activeWorkspaceUrl!!,
-            onLogoff = { activeWorkspaceUrl = null }
-        )
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
+fun LogonScreen() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("onestream_prefs", Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
@@ -195,6 +184,24 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
     var resolvedWebUrl by remember { mutableStateOf<String?>(null) }
     var selectedApplication by remember { mutableStateOf("") }
     var statusText by remember { mutableStateOf<String?>(null) }
+
+    fun handleLaunchOneStream() {
+        when {
+            isVpnConnected(context) -> {
+                resolvedWebUrl?.let { url ->
+                    openOneStreamInCustomTab(context, url)
+                }
+            }
+            !isCiscoInstalled(context) -> {
+                statusText = "Cisco Secure Client is required to connect to Boydcorp VPN."
+                showCiscoInstallDialog = true
+            }
+            else -> {
+                statusText = "Boydcorp VPN not detected. Opening Cisco Secure Client..."
+                launchCiscoSecureClient(context)
+            }
+        }
+    }
 
     if (showCiscoInstallDialog) {
         AlertDialog(
@@ -229,6 +236,21 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text("OneStream") },
+                actions = {
+                    Surface(
+                        color = Color(0xFF374151),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.padding(end = 12.dp)
+                    ) {
+                        Text(
+                            text = appVersion,
+                            color = Color(0xFFE5E7EB),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color(0xFF1F2937),
                     titleContentColor = Color.White
@@ -305,7 +327,7 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
                     onClick = {
                         scope.launch {
                             isChecking = true
-                            statusText = "Connecting to OneStream server..."
+                            statusText = "Checking Boydcorp network & OneStream server..."
                             val trimmed = serverAddress.trim()
                             val targetUrl = normalizeOneStreamWebUrl(trimmed)
                             val reachable = checkServerReachability(targetUrl)
@@ -317,12 +339,12 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
                                     .apply()
                                 savedServers = updatedSet.toList().sorted()
                                 resolvedWebUrl = targetUrl
-                                selectedApplication = "OneStream Web Workspace"
+                                selectedApplication = "Select after Azure SSO Logon"
                                 isConnected = true
-                                statusText = "Connected. Click Logon to authenticate."
+                                statusText = "Connected. Click Logon to sign in via Azure SSO."
                             } else {
                                 isConnected = false
-                                statusText = "Unable to reach server. Verify URL or corporate VPN."
+                                statusText = "Unable to reach server. Verify URL or Boydcorp VPN."
                             }
                             isChecking = false
                         }
@@ -346,30 +368,14 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
                 OneStreamDesktopButton(
                     text = "Logon",
                     enabled = isConnected && resolvedWebUrl != null,
-                    onClick = {
-                        when {
-                            isVpnConnected(context) -> {
-                                resolvedWebUrl?.let(onLaunchWorkspace)
-                            }
-                            !isCiscoInstalled(context) -> {
-                                statusText = "Cisco Secure Client is required to connect to Boydcorp VPN."
-                                showCiscoInstallDialog = true
-                            }
-                            else -> {
-                                statusText = "Boydcorp VPN not detected. Opening Cisco Secure Client..."
-                                launchCiscoSecureClient(context)
-                            }
-                        }
-                    }
+                    onClick = { handleLaunchOneStream() }
                 )
 
                 OneStreamDesktopButton(
                     text = "Logoff",
                     enabled = isConnected,
                     onClick = {
-                        val cookieManager = CookieManager.getInstance()
-                        cookieManager.removeAllCookies { cookieManager.flush() }
-                        statusText = "Logged off."
+                        statusText = "Use Sign Out inside OneStream to end your SSO session."
                     }
                 )
             }
@@ -401,21 +407,7 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
             OneStreamDesktopButton(
                 text = "Open Application",
                 enabled = isConnected && resolvedWebUrl != null,
-                onClick = {
-                    when {
-                        isVpnConnected(context) -> {
-                            resolvedWebUrl?.let(onLaunchWorkspace)
-                        }
-                        !isCiscoInstalled(context) -> {
-                            statusText = "Cisco Secure Client is required to connect to Boydcorp VPN."
-                            showCiscoInstallDialog = true
-                        }
-                        else -> {
-                            statusText = "Boydcorp VPN not detected. Opening Cisco Secure Client..."
-                            launchCiscoSecureClient(context)
-                        }
-                    }
-                }
+                onClick = { handleLaunchOneStream() }
             )
 
             statusText?.let { msg ->
@@ -426,15 +418,6 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
                     fontWeight = FontWeight.Medium
                 )
             }
-
-            Spacer(modifier = Modifier.weight(1f))
-
-            Text(
-                text = "App Version: $appVersion",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.Gray,
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-            )
         }
     }
 }
@@ -455,241 +438,3 @@ private suspend fun checkServerReachability(urlString: String): Boolean =
             false
         }
     }
-
-@SuppressLint("SetJavaScriptEnabled")
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun OneStreamWorkspaceScreen(
-    workspaceUrl: String,
-    onLogoff: () -> Unit
-) {
-    val context = LocalContext.current
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    var isLoading by remember { mutableStateOf(true) }
-    var desktopMode by remember { mutableStateOf(true) }
-    var errorBanner by remember { mutableStateOf<String?>(null) }
-    var currentUrl by remember { mutableStateOf(workspaceUrl) }
-
-    val desktopUserAgent =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0"
-
-    BackHandler {
-        val wv = webViewRef
-        if (wv != null && wv.canGoBack()) {
-            wv.goBack()
-        }
-    }
-
-    fun performLogoff() {
-        val cookieManager = CookieManager.getInstance()
-        cookieManager.removeAllCookies {
-            cookieManager.flush()
-        }
-        webViewRef?.apply {
-            clearCache(true)
-            clearHistory()
-            clearFormData()
-        }
-        onLogoff()
-    }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("OneStream") },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color(0xFF1F2937),
-                    titleContentColor = Color.White,
-                    actionIconContentColor = Color.White
-                ),
-                actions = {
-                    IconButton(onClick = {
-                        desktopMode = !desktopMode
-                        webViewRef?.apply {
-                            settings.userAgentString = if (desktopMode) desktopUserAgent else null
-                            settings.useWideViewPort = desktopMode
-                            settings.loadWithOverviewMode = desktopMode
-                            reload()
-                        }
-                    }) {
-                        Icon(
-                            imageVector = if (desktopMode) Icons.Default.PhoneAndroid else Icons.Default.DesktopWindows,
-                            contentDescription = "Toggle Desktop Mode"
-                        )
-                    }
-                    IconButton(onClick = {
-                        errorBanner = null
-                        webViewRef?.reload()
-                    }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Refresh")
-                    }
-                    IconButton(onClick = { performLogoff() }) {
-                        Icon(Icons.Default.Logout, contentDescription = "Logoff")
-                    }
-                }
-            )
-        }
-    ) { padding ->
-        Column(modifier = Modifier.padding(padding).fillMaxSize()) {
-            if (isLoading) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-
-            errorBanner?.let { err ->
-                Surface(
-                    color = Color(0xFFFEE2E2),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "$err\nURL: $currentUrl",
-                        color = Color(0xFF991B1B),
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(10.dp)
-                    )
-                }
-            }
-
-            AndroidView(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        webViewRef = this
-
-                        val cookieManager = CookieManager.getInstance()
-                        cookieManager.setAcceptCookie(true)
-                        cookieManager.setAcceptThirdPartyCookies(this, true)
-
-                        settings.apply {
-                            javaScriptEnabled = true
-                            domStorageEnabled = true
-                            databaseEnabled = true
-                            allowContentAccess = true
-                            userAgentString = desktopUserAgent
-                            useWideViewPort = true
-                            loadWithOverviewMode = true
-                            javaScriptCanOpenWindowsAutomatically = true
-                            setSupportMultipleWindows(false)
-                            builtInZoomControls = true
-                            displayZoomControls = false
-                            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                        }
-
-                        webViewClient = object : WebViewClient() {
-                            override fun onPageFinished(view: WebView?, url: String?) {
-                                isLoading = false
-                                if (url != null) currentUrl = url
-                                cookieManager.flush()
-
-                                if (desktopMode) {
-                                    view?.evaluateJavascript(
-                                        """
-                                        (function() {
-                                            var meta = document.querySelector('meta[name="viewport"]');
-                                            if (!meta) {
-                                                meta = document.createElement('meta');
-                                                meta.name = 'viewport';
-                                                document.head.appendChild(meta);
-                                            }
-                                            meta.content = 'width=1280, initial-scale=0.35, user-scalable=yes';
-                                        })();
-                                        """.trimIndent(),
-                                        null
-                                    )
-                                }
-                            }
-
-                            override fun shouldOverrideUrlLoading(
-                                view: WebView?,
-                                request: WebResourceRequest?
-                            ): Boolean {
-                                val uri = request?.url ?: return false
-                                currentUrl = uri.toString()
-                                val scheme = uri.scheme?.lowercase()
-
-                                if (scheme == "http" || scheme == "https") {
-                                    return false
-                                }
-
-                                return try {
-                                    val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                    context.startActivity(intent)
-                                    true
-                                } catch (_: Exception) {
-                                    errorBanner = "Cannot open app link: $scheme://"
-                                    true
-                                }
-                            }
-
-                            override fun onReceivedError(
-                                view: WebView?,
-                                request: WebResourceRequest?,
-                                error: WebResourceError?
-                            ) {
-                                if (request?.isForMainFrame == true) {
-                                    isLoading = false
-                                    errorBanner = "Load Error (${error?.errorCode}): ${error?.description}"
-                                }
-                            }
-
-                            override fun onReceivedHttpError(
-                                view: WebView?,
-                                request: WebResourceRequest?,
-                                errorResponse: WebResourceResponse?
-                            ) {
-                                if (request?.isForMainFrame == true) {
-                                    isLoading = false
-                                    errorBanner = "HTTP Error ${errorResponse?.statusCode}: ${errorResponse?.reasonPhrase}"
-                                }
-                            }
-
-                            override fun onReceivedSslError(
-                                view: WebView?,
-                                handler: SslErrorHandler?,
-                                error: SslError?
-                            ) {
-                                isLoading = false
-                                errorBanner = "SSL Certificate Error: ${error?.primaryError}"
-                                handler?.cancel()
-                            }
-                        }
-
-                        webChromeClient = object : WebChromeClient() {
-                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                isLoading = newProgress < 100
-                            }
-
-                            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
-                                if (consoleMessage?.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
-                                    errorBanner = "JS Error: ${consoleMessage.message()}"
-                                }
-                                return super.onConsoleMessage(consoleMessage)
-                            }
-                        }
-
-                        setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-                            val request = DownloadManager.Request(Uri.parse(url)).apply {
-                                setMimeType(mimeType)
-                                addRequestHeader("Cookie", CookieManager.getInstance().getCookie(url))
-                                addRequestHeader("User-Agent", userAgent)
-                                setTitle(URLUtil.guessFileName(url, contentDisposition, mimeType))
-                                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                                setDestinationInExternalPublicDir(
-                                    Environment.DIRECTORY_DOWNLOADS,
-                                    URLUtil.guessFileName(url, contentDisposition, mimeType)
-                                )
-                            }
-                            val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                            dm.enqueue(request)
-                            Toast.makeText(ctx, "Downloading report...", Toast.LENGTH_SHORT).show()
-                        }
-
-                        loadUrl(workspaceUrl)
-                    }
-                }
-            )
-        }
-    }
-}
