@@ -580,6 +580,23 @@ fun OneStreamWorkspaceScreen(
                                 isLoading = false
                                 if (url != null) currentUrl = url
                                 cookieManager.flush()
+
+                                if (desktopMode) {
+                                    view?.evaluateJavascript(
+                                        """
+                                        (function() {
+                                            var meta = document.querySelector('meta[name="viewport"]');
+                                            if (!meta) {
+                                                meta = document.createElement('meta');
+                                                meta.name = 'viewport';
+                                                document.head.appendChild(meta);
+                                            }
+                                            meta.content = 'width=1280, initial-scale=0.35, user-scalable=yes';
+                                        })();
+                                        """.trimIndent(),
+                                        null
+                                    )
+                                }
                             }
 
                             override fun shouldOverrideUrlLoading(
