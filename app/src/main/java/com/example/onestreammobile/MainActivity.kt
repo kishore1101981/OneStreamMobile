@@ -32,7 +32,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -310,7 +311,7 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val appVersion = remember { getAppVersion(context) }
 
-    val defaultServer = "https://boydcorp-test.onestreamcloud.com/onestreamweb"
+    val defaultServer = "https://boydcorp.onestreamcloud.com"
     var serverAddress by remember {
         mutableStateOf(prefs.getString("last_server", defaultServer) ?: defaultServer)
     }
@@ -328,10 +329,8 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
     var isChecking by remember { mutableStateOf(false) }
     var isConnected by remember { mutableStateOf(false) }
     var resolvedWebUrl by remember { mutableStateOf<String?>(null) }
-    var selectedApplication by remember { mutableStateOf("") }
     var statusText by remember { mutableStateOf<String?>(null) }
 
-    // Check for updates automatically every time the app is opened or resumed
     val lifecycleOwner = context as? LifecycleOwner
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -546,6 +545,17 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
                     enabled = !isChecking && !isConnected && serverAddress.isNotBlank(),
                     onClick = {
                         scope.launch {
+                            if (!isVpnConnected(context)) {
+                                if (!isCiscoInstalled(context)) {
+                                    statusText = "Cisco Secure Client is required to connect to Boydcorp VPN."
+                                    showCiscoInstallDialog = true
+                                } else {
+                                    statusText = "Boydcorp VPN not detected. Opening Cisco Secure Client..."
+                                    launchCiscoSecureClient(context)
+                                }
+                                return@launch
+                            }
+
                             isChecking = true
                             statusText = "Checking Boydcorp network & OneStream server..."
                             val trimmed = serverAddress.trim()
@@ -559,9 +569,8 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
                                     .apply()
                                 savedServers = updatedSet.toList().sorted()
                                 resolvedWebUrl = targetUrl
-                                selectedApplication = "Select after Azure SSO Logon"
                                 isConnected = true
-                                statusText = "Connected. Click Logon to sign in via Azure SSO."
+                                statusText = "Connected to Boydcorp network. Tap Logon for Azure SSO."
                             } else {
                                 isConnected = false
                                 statusText = "Unable to reach server. Verify URL or Boydcorp VPN."
@@ -577,7 +586,6 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
                     onClick = {
                         isConnected = false
                         resolvedWebUrl = null
-                        selectedApplication = ""
                         statusText = "Disconnected."
                     }
                 )
@@ -598,41 +606,11 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
                         cookieManager.removeAllCookies { cookieManager.flush() }
                         isConnected = false
                         resolvedWebUrl = null
-                        selectedApplication = ""
                         statusText = "Logged off. Disconnecting VPN..."
                         disconnectCiscoVpn(context)
                     }
                 )
             }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Application",
-                    fontSize = 14.sp,
-                    color = Color(0xFF374151)
-                )
-
-                OutlinedTextField(
-                    value = selectedApplication,
-                    onValueChange = {},
-                    readOnly = true,
-                    enabled = isConnected,
-                    singleLine = true,
-                    shape = RoundedCornerShape(2.dp),
-                    trailingIcon = {
-                        Icon(Icons.Default.ArrowDropDown, contentDescription = null)
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            OneStreamDesktopButton(
-                text = "Open Application",
-                enabled = isConnected && resolvedWebUrl != null,
-                onClick = { handleLaunchOneStream() }
-            )
 
             statusText?.let { msg ->
                 Text(
