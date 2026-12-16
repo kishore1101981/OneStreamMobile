@@ -10,6 +10,7 @@ import android.net.Uri
 import android.net.http.SslError
 import android.os.Bundle
 import android.os.Environment
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
 import android.webkit.URLUtil
@@ -254,13 +255,13 @@ fun OneStreamWorkspaceScreen(
     val context = LocalContext.current
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var isLoading by remember { mutableStateOf(true) }
-    var desktopMode by remember { mutableStateOf(false) }
+    var desktopMode by remember { mutableStateOf(true) }
     var errorBanner by remember { mutableStateOf<String?>(null) }
     var currentUrl by remember { mutableStateOf(workspaceUrl) }
 
     val desktopUserAgent =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0"
 
     BackHandler {
         val wv = webViewRef
@@ -352,6 +353,10 @@ fun OneStreamWorkspaceScreen(
                             javaScriptEnabled = true
                             domStorageEnabled = true
                             databaseEnabled = true
+                            allowContentAccess = true
+                            userAgentString = desktopUserAgent
+                            useWideViewPort = true
+                            loadWithOverviewMode = true
                             javaScriptCanOpenWindowsAutomatically = true
                             setSupportMultipleWindows(false)
                             builtInZoomControls = true
@@ -426,6 +431,13 @@ fun OneStreamWorkspaceScreen(
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                 isLoading = newProgress < 100
+                            }
+
+                            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                                if (consoleMessage?.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                                    errorBanner = "JS Error: ${consoleMessage.message()}"
+                                }
+                                return super.onConsoleMessage(consoleMessage)
                             }
                         }
 
