@@ -22,11 +22,16 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Cache Debug Keystore
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: onestream-debug-keystore-v1
+      - name: Ensure Permanent Debug Keystore
+        run: |
+          if [ ! -f app/debug.keystore ]; then
+            keytool -genkey -v -keystore app/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=OneStreamMobile,O=Android,C=US"
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add app/debug.keystore
+            git commit -m "Add permanent debug keystore"
+            git push
+          fi
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
