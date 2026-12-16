@@ -6,12 +6,14 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.browser.customtabs.CustomTabColorSchemeParams
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -25,13 +27,24 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
 private const val CISCO_PACKAGE = "com.cisco.anyconnect.vpn.android.avf"
+private const val GITHUB_LATEST_RELEASE_API =
+    "https://api.github.com/repos/kishore1101981/OneStreamMobile/releases/latest"
+
+data class AppUpdateInfo(
+    val latestVersion: String,
+    val downloadUrl: String
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -111,7 +124,6 @@ fun openOneStreamInCustomTab(context: Context, url: String) {
         .setShowTitle(true)
         .build()
 
-    // Prefer Microsoft Edge if installed; otherwise fall back to default browser
     try {
         customTabsIntent.intent.setPackage("com.microsoft.emmx")
         customTabsIntent.launchUrl(context, Uri.parse(url))
@@ -124,11 +136,92 @@ fun openOneStreamInCustomTab(context: Context, url: String) {
 fun getAppVersion(context: Context): String {
     return try {
         val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-        "v${pInfo.versionName ?: "1.0"}"
+        "v${pInfo.versionName ?: "1.0.1"}"
     } catch (_: Exception) {
-        "v1.0"
+        "v1.0.1"
     }
 }
+
+private fun parseBuildNumber(version: String): Int {
+    return version.removePrefix("v").substringAfterLast(".").toIntOrNull() ?: 0
+}
+
+private suspend fun checkForAppUpdate(currentVersion: String): AppUpdateInfo? =
+    withContext(Dispatchers.IO) {
+        try {
+            val conn = (URL(GITHUB_LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                setRequestProperty("Accept", "application/vnd.github+json")
+                connectTimeout = 8_000
+                readTimeout = 8_000
+            }
+            if (conn.responseCode != 200) {
+                conn.disconnect()
+                return@withContext null
+            }
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+
+            val json = JSONObject(body)
+            val tagName = json.optString("tag_name", "")
+            val assets = json.optJSONArray("assets") ?: return@withContext null
+
+            var apkUrl: String? = null
+            for (i in 0 until assets.length()) {
+                val asset = assets.getJSONObject(i)
+                val name = asset.optString("name", "")
+                if (name.endsWith(".apk", ignoreCase = true)) {
+                    apkUrl = asset.optString("browser_download_url", "")
+                    break
+                }
+            }
+
+            if (!apkUrl.isNullOrBlank() && parseBuildNumber(tagName) > parseBuildNumber(currentVersion)) {
+                AppUpdateInfo(latestVersion = tagName, downloadUrl = apkUrl)
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+private suspend fun downloadAndInstallApk(context: Context, downloadUrl: String): Boolean =
+    withContext(Dispatchers.IO) {
+        try {
+            val apkFile = File(context.cacheDir, "onestream_update.apk")
+            if (apkFile.exists()) apkFile.delete()
+
+            val conn = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = true
+                connectTimeout = 15_000
+                readTimeout = 30_000
+            }
+            conn.inputStream.use { input ->
+                FileOutputStream(apkFile).use { output ->
+                    input.copyTo(output)
+                }
+            }
+            conn.disconnect()
+
+            withContext(Dispatchers.Main) {
+                val apkUri = FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.provider",
+                    apkFile
+                )
+                val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(apkUri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(installIntent)
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
 
 @Composable
 fun OneStreamDesktopButton(
@@ -179,11 +272,18 @@ fun LogonScreen() {
     }
     var showServerMenu by remember { mutableStateOf(false) }
     var showCiscoInstallDialog by remember { mutableStateOf(false) }
+    var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
     var isChecking by remember { mutableStateOf(false) }
     var isConnected by remember { mutableStateOf(false) }
     var resolvedWebUrl by remember { mutableStateOf<String?>(null) }
     var selectedApplication by remember { mutableStateOf("") }
     var statusText by remember { mutableStateOf<String?>(null) }
+
+    // Automatically check for a newer GitHub Release when the app opens
+    LaunchedEffect(Unit) {
+        availableUpdate = checkForAppUpdate(appVersion)
+    }
 
     fun handleLaunchOneStream() {
         when {
@@ -201,6 +301,52 @@ fun LogonScreen() {
                 launchCiscoSecureClient(context)
             }
         }
+    }
+
+    availableUpdate?.let { update ->
+        AlertDialog(
+            onDismissRequest = { if (!isDownloadingUpdate) availableUpdate = null },
+            title = { Text("Update Available (${update.latestVersion})") },
+            text = {
+                if (isDownloadingUpdate) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Text("Downloading update...")
+                    }
+                } else {
+                    Text("A newer version of OneStream Mobile is available. Update now without uninstalling?")
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !isDownloadingUpdate,
+                    onClick = {
+                        scope.launch {
+                            isDownloadingUpdate = true
+                            val ok = downloadAndInstallApk(context, update.downloadUrl)
+                            isDownloadingUpdate = false
+                            if (ok) {
+                                availableUpdate = null
+                            } else {
+                                Toast.makeText(context, "Download failed. Try again.", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                ) {
+                    Text("Update Now")
+                }
+            },
+            dismissButton = {
+                if (!isDownloadingUpdate) {
+                    TextButton(onClick = { availableUpdate = null }) {
+                        Text("Later")
+                    }
+                }
+            }
+        )
     }
 
     if (showCiscoInstallDialog) {
@@ -240,7 +386,19 @@ fun LogonScreen() {
                     Surface(
                         color = Color(0xFF374151),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.padding(end = 12.dp)
+                        modifier = Modifier
+                            .padding(end = 12.dp)
+                            .clickable {
+                                scope.launch {
+                                    Toast.makeText(context, "Checking for updates...", Toast.LENGTH_SHORT).show()
+                                    val found = checkForAppUpdate(appVersion)
+                                    if (found != null) {
+                                        availableUpdate = found
+                                    } else {
+                                        Toast.makeText(context, "You are on the latest version ($appVersion).", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
                     ) {
                         Text(
                             text = appVersion,
