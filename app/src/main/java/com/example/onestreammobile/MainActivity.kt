@@ -130,18 +130,6 @@ fun launchCiscoSecureClient(context: Context) {
     }
 }
 
-fun disconnectCiscoVpn(context: Context) {
-    if (!isVpnConnected(context)) return
-    try {
-        val disconnectIntent = Intent(Intent.ACTION_VIEW, Uri.parse("anyconnect://disconnect")).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(disconnectIntent)
-    } catch (_: Exception) {
-        launchCiscoSecureClient(context)
-    }
-}
-
 fun openCiscoInPlayStore(context: Context) {
     try {
         val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$CISCO_PACKAGE")).apply {
@@ -713,15 +701,15 @@ fun OneStreamGeckoWorkspaceScreen(
         ).show()
     }
 
-        fun performLogoff() {
-            try {
-                val runtime = GeckoRuntime.getDefault(context)
-                runtime.storageController.clearData(StorageController.ClearFlags.ALL)
-            } catch (_: Exception) { }
-            sessionRef?.close()
-            sessionRef = null
-            onLogoff()
-        }
+    fun performLogoff() {
+        try {
+            val runtime = GeckoRuntime.getDefault(context)
+            runtime.storageController.clearData(StorageController.ClearFlags.ALL)
+        } catch (_: Exception) { }
+        sessionRef?.close()
+        sessionRef = null
+        onLogoff()
+    }
 
     Scaffold(
         topBar = {
@@ -743,7 +731,7 @@ fun OneStreamGeckoWorkspaceScreen(
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh")
                     }
                     IconButton(onClick = { performLogoff() }) {
-                        Icon(Icons.Default.Logout, contentDescription = "Logoff and Disconnect VPN")
+                        Icon(Icons.Default.Logout, contentDescription = "Logoff")
                     }
                 }
             )
