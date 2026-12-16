@@ -7,16 +7,13 @@
 
     <queries>
         <package android:name="com.cisco.anyconnect.vpn.android.avf" />
-        <package android:name="com.microsoft.emmx" />
-        <intent>
-            <action android:name="android.support.customtabs.action.CustomTabsService" />
-        </intent>
     </queries>
 
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="OneStream"
+        android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
@@ -41,5 +38,4 @@
         </provider>
 
     </application>
-
 </manifest>
