@@ -630,8 +630,7 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
                     onClick = {
                         isConnected = false
                         resolvedWebUrl = null
-                        statusText = "Logged off. Disconnecting VPN..."
-                        disconnectCiscoVpn(context)
+                        statusText = "Logged off."
                     }
                 )
             }
@@ -714,16 +713,15 @@ fun OneStreamGeckoWorkspaceScreen(
         ).show()
     }
 
-    fun performLogoff() {
-        try {
-            val runtime = GeckoRuntime.getDefault(context)
-            runtime.storageController.clearData(StorageController.ClearFlags.ALL)
-        } catch (_: Exception) { }
-        sessionRef?.close()
-        sessionRef = null
-        onLogoff()
-        disconnectCiscoVpn(context)
-    }
+        fun performLogoff() {
+            try {
+                val runtime = GeckoRuntime.getDefault(context)
+                runtime.storageController.clearData(StorageController.ClearFlags.ALL)
+            } catch (_: Exception) { }
+            sessionRef?.close()
+            sessionRef = null
+            onLogoff()
+        }
 
     Scaffold(
         topBar = {
