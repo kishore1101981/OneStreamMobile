@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -91,6 +92,15 @@ fun launchCiscoSecureClient(context: Context) {
     }
 }
 
+fun getAppVersion(context: Context): String {
+    return try {
+        val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+        "v${pInfo.versionName ?: "1.0"}"
+    } catch (_: Exception) {
+        "v1.0"
+    }
+}
+
 @Composable
 fun OneStreamApp() {
     var activeWorkspaceUrl by remember { mutableStateOf<String?>(null) }
@@ -111,9 +121,22 @@ fun OneStreamApp() {
 @Composable
 fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
     val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("onestream_prefs", Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
+    val appVersion = remember { getAppVersion(context) }
 
-    val serverAddress = "https://boydcorp-test.onestreamcloud.com/onestreamweb"
+    val defaultServer = "https://boydcorp-test.onestreamcloud.com/onestreamweb"
+    var serverAddress by remember {
+        mutableStateOf(prefs.getString("last_server", defaultServer) ?: defaultServer)
+    }
+    var savedServers by remember {
+        mutableStateOf<List<String>>(
+            (prefs.getStringSet("saved_servers", setOf(defaultServer)) ?: setOf(defaultServer))
+                .toList()
+                .sorted()
+        )
+    }
+    var showServerMenu by remember { mutableStateOf(false) }
     var isChecking by remember { mutableStateOf(false) }
     var isConnected by remember { mutableStateOf(false) }
     var resolvedWebUrl by remember { mutableStateOf<String?>(null) }
@@ -143,32 +166,61 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
                 fontWeight = FontWeight.Bold
             )
 
-            OutlinedTextField(
-                value = serverAddress,
-                onValueChange = {},
-                readOnly = true,
-                enabled = !isConnected,
-                label = { Text("Server Address") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Box {
+                OutlinedTextField(
+                    value = serverAddress,
+                    onValueChange = { serverAddress = it },
+                    enabled = !isConnected,
+                    label = { Text("Server Address") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    trailingIcon = {
+                        if (savedServers.isNotEmpty() && !isConnected) {
+                            IconButton(onClick = { showServerMenu = true }) {
+                                Icon(Icons.Default.ArrowDropDown, contentDescription = "Saved Servers")
+                            }
+                        }
+                    }
+                )
+                DropdownMenu(
+                    expanded = showServerMenu,
+                    onDismissRequest = { showServerMenu = false }
+                ) {
+                    savedServers.forEach { server ->
+                        DropdownMenuItem(
+                            text = { Text(server) },
+                            onClick = {
+                                serverAddress = server
+                                showServerMenu = false
+                            }
+                        )
+                    }
+                }
+            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(
-                    enabled = !isChecking && !isConnected,
+                    enabled = !isChecking && !isConnected && serverAddress.isNotBlank(),
                     onClick = {
                         scope.launch {
                             isChecking = true
                             statusText = "Connecting to OneStream server..."
-                            val targetUrl = normalizeOneStreamWebUrl(serverAddress)
+                            val trimmed = serverAddress.trim()
+                            val targetUrl = normalizeOneStreamWebUrl(trimmed)
                             val reachable = checkServerReachability(targetUrl)
                             if (reachable) {
+                                val updatedSet = (savedServers + trimmed).toSet()
+                                prefs.edit()
+                                    .putString("last_server", trimmed)
+                                    .putStringSet("saved_servers", updatedSet)
+                                    .apply()
+                                savedServers = updatedSet.toList().sorted()
                                 resolvedWebUrl = targetUrl
                                 isConnected = true
                                 statusText = "Connected. Ready for Azure SSO Logon."
                             } else {
                                 isConnected = false
-                                statusText = "Unable to reach server. Verify corporate VPN."
+                                statusText = "Unable to reach server. Verify URL or corporate VPN."
                             }
                             isChecking = false
                         }
@@ -224,6 +276,15 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
                     fontWeight = FontWeight.Medium
                 )
             }
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            Text(
+                text = "App Version: $appVersion",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.Gray,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
         }
     }
 }
