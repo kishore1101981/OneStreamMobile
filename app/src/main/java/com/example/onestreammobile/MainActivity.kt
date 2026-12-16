@@ -25,7 +25,10 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -36,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -43,12 +47,18 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 
+private const val CISCO_PACKAGE = "com.cisco.anyconnect.vpn.android.avf"
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme(
-                colorScheme = lightColorScheme(primary = Color(0xFF005596))
+                colorScheme = lightColorScheme(
+                    primary = Color(0xFF005596),
+                    background = Color.White,
+                    surface = Color.White
+                )
             ) {
                 OneStreamApp()
             }
@@ -77,18 +87,32 @@ fun isVpnConnected(context: Context): Boolean {
     return caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
 }
 
+fun isCiscoInstalled(context: Context): Boolean {
+    return context.packageManager.getLaunchIntentForPackage(CISCO_PACKAGE) != null
+}
+
 fun launchCiscoSecureClient(context: Context) {
-    val launchIntent = context.packageManager
-        .getLaunchIntentForPackage("com.cisco.anyconnect.vpn.android.avf")
+    val launchIntent = context.packageManager.getLaunchIntentForPackage(CISCO_PACKAGE)
     if (launchIntent != null) {
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(launchIntent)
-    } else {
-        Toast.makeText(
-            context,
-            "Cisco Secure Client is not installed on this device.",
-            Toast.LENGTH_LONG
-        ).show()
+    }
+}
+
+fun openCiscoInPlayStore(context: Context) {
+    try {
+        val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$CISCO_PACKAGE")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(marketIntent)
+    } catch (_: Exception) {
+        val webIntent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("https://play.google.com/store/apps/details?id=$CISCO_PACKAGE")
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(webIntent)
     }
 }
 
@@ -98,6 +122,34 @@ fun getAppVersion(context: Context): String {
         "v${pInfo.versionName ?: "1.0"}"
     } catch (_: Exception) {
         "v1.0"
+    }
+}
+
+@Composable
+fun OneStreamDesktopButton(
+    text: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(3.dp),
+        border = BorderStroke(
+            1.dp,
+            if (enabled) Color(0xFFBDBDBD) else Color(0xFFE0E0E0)
+        ),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = if (enabled) Color(0xFFF3F4F6) else Color(0xFFFAFAFA),
+            contentColor = Color(0xFF111827),
+            disabledContainerColor = Color(0xFFFAFAFA),
+            disabledContentColor = Color(0xFF9CA3AF)
+        ),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        modifier = modifier.height(38.dp)
+    ) {
+        Text(text = text, fontSize = 14.sp, fontWeight = FontWeight.Normal)
     }
 }
 
@@ -137,15 +189,46 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
         )
     }
     var showServerMenu by remember { mutableStateOf(false) }
+    var showCiscoInstallDialog by remember { mutableStateOf(false) }
     var isChecking by remember { mutableStateOf(false) }
     var isConnected by remember { mutableStateOf(false) }
     var resolvedWebUrl by remember { mutableStateOf<String?>(null) }
+    var selectedApplication by remember { mutableStateOf("") }
     var statusText by remember { mutableStateOf<String?>(null) }
 
+    if (showCiscoInstallDialog) {
+        AlertDialog(
+            onDismissRequest = { showCiscoInstallDialog = false },
+            title = { Text("Cisco Secure Client Required") },
+            text = {
+                Text(
+                    "Cisco Secure Client is not installed on this device. " +
+                    "Please install it first to connect to the Boydcorp VPN before logging into OneStream."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showCiscoInstallDialog = false
+                        openCiscoInPlayStore(context)
+                    }
+                ) {
+                    Text("Install from Play Store")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCiscoInstallDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
     Scaffold(
+        containerColor = Color.White,
         topBar = {
             TopAppBar(
-                title = { Text("OneStream Logon") },
+                title = { Text("OneStream") },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color(0xFF1F2937),
                     titleContentColor = Color.White
@@ -157,49 +240,67 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
             modifier = Modifier
                 .padding(padding)
                 .padding(20.dp)
-                .fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .fillMaxSize()
+                .background(Color.White),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
                 text = "Authentication",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF111827)
             )
 
-            Box {
-                OutlinedTextField(
-                    value = serverAddress,
-                    onValueChange = { serverAddress = it },
-                    enabled = !isConnected,
-                    label = { Text("Server Address") },
-                    singleLine = true,
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Server Address",
+                    fontSize = 14.sp,
+                    color = Color(0xFF374151)
+                )
+
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    trailingIcon = {
-                        if (savedServers.isNotEmpty() && !isConnected) {
-                            IconButton(onClick = { showServerMenu = true }) {
-                                Icon(Icons.Default.ArrowDropDown, contentDescription = "Saved Servers")
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = serverAddress,
+                        onValueChange = { serverAddress = it },
+                        enabled = !isConnected,
+                        singleLine = true,
+                        shape = RoundedCornerShape(2.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    Box {
+                        OneStreamDesktopButton(
+                            text = "...",
+                            enabled = !isConnected && savedServers.isNotEmpty(),
+                            onClick = { showServerMenu = true },
+                            modifier = Modifier.width(48.dp).height(52.dp)
+                        )
+                        DropdownMenu(
+                            expanded = showServerMenu,
+                            onDismissRequest = { showServerMenu = false }
+                        ) {
+                            savedServers.forEach { server ->
+                                DropdownMenuItem(
+                                    text = { Text(server) },
+                                    onClick = {
+                                        serverAddress = server
+                                        showServerMenu = false
+                                    }
+                                )
                             }
                         }
-                    }
-                )
-                DropdownMenu(
-                    expanded = showServerMenu,
-                    onDismissRequest = { showServerMenu = false }
-                ) {
-                    savedServers.forEach { server ->
-                        DropdownMenuItem(
-                            text = { Text(server) },
-                            onClick = {
-                                serverAddress = server
-                                showServerMenu = false
-                            }
-                        )
                     }
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(
+            // Row 1: Connect | Disconnect
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OneStreamDesktopButton(
+                    text = if (isChecking) "Connecting..." else "Connect",
                     enabled = !isChecking && !isConnected && serverAddress.isNotBlank(),
                     onClick = {
                         scope.launch {
@@ -216,8 +317,9 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
                                     .apply()
                                 savedServers = updatedSet.toList().sorted()
                                 resolvedWebUrl = targetUrl
+                                selectedApplication = "OneStream Web Workspace"
                                 isConnected = true
-                                statusText = "Connected. Ready for Azure SSO Logon."
+                                statusText = "Connected. Click Logon to authenticate."
                             } else {
                                 isConnected = false
                                 statusText = "Unable to reach server. Verify URL or corporate VPN."
@@ -225,54 +327,102 @@ fun LogonScreen(onLaunchWorkspace: (String) -> Unit) {
                             isChecking = false
                         }
                     }
-                ) {
-                    if (isChecking) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = Color.White
-                        )
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text("Connect")
-                }
+                )
 
-                OutlinedButton(
+                OneStreamDesktopButton(
+                    text = "Disconnect",
                     enabled = isConnected,
                     onClick = {
                         isConnected = false
                         resolvedWebUrl = null
+                        selectedApplication = ""
                         statusText = "Disconnected."
                     }
-                ) {
-                    Text("Disconnect")
-                }
+                )
             }
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            // Row 2: Logon | Logoff
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OneStreamDesktopButton(
+                    text = "Logon",
+                    enabled = isConnected && resolvedWebUrl != null,
+                    onClick = {
+                        when {
+                            isVpnConnected(context) -> {
+                                resolvedWebUrl?.let(onLaunchWorkspace)
+                            }
+                            !isCiscoInstalled(context) -> {
+                                statusText = "Cisco Secure Client is required to connect to Boydcorp VPN."
+                                showCiscoInstallDialog = true
+                            }
+                            else -> {
+                                statusText = "Boydcorp VPN not detected. Opening Cisco Secure Client..."
+                                launchCiscoSecureClient(context)
+                            }
+                        }
+                    }
+                )
 
-            Button(
+                OneStreamDesktopButton(
+                    text = "Logoff",
+                    enabled = isConnected,
+                    onClick = {
+                        val cookieManager = CookieManager.getInstance()
+                        cookieManager.removeAllCookies { cookieManager.flush() }
+                        statusText = "Logged off."
+                    }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Application section
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Application",
+                    fontSize = 14.sp,
+                    color = Color(0xFF374151)
+                )
+
+                OutlinedTextField(
+                    value = selectedApplication,
+                    onValueChange = {},
+                    readOnly = true,
+                    enabled = isConnected,
+                    singleLine = true,
+                    shape = RoundedCornerShape(2.dp),
+                    trailingIcon = {
+                        Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            OneStreamDesktopButton(
+                text = "Open Application",
                 enabled = isConnected && resolvedWebUrl != null,
                 onClick = {
-                    if (isVpnConnected(context)) {
-                        resolvedWebUrl?.let(onLaunchWorkspace)
-                    } else {
-                        statusText = "Boydcorp VPN not detected. Opening Cisco Secure Client..."
-                        launchCiscoSecureClient(context)
+                    when {
+                        isVpnConnected(context) -> {
+                            resolvedWebUrl?.let(onLaunchWorkspace)
+                        }
+                        !isCiscoInstalled(context) -> {
+                            statusText = "Cisco Secure Client is required to connect to Boydcorp VPN."
+                            showCiscoInstallDialog = true
+                        }
+                        else -> {
+                            statusText = "Boydcorp VPN not detected. Opening Cisco Secure Client..."
+                            launchCiscoSecureClient(context)
+                        }
                     }
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Default.Login, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Logon (Azure SSO)")
-            }
+                }
+            )
 
             statusText?.let { msg ->
                 Text(
                     text = msg,
                     color = if (isConnected) Color(0xFF15803D) else Color(0xFFB91C1C),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium
                 )
             }
